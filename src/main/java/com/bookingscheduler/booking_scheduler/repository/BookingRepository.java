@@ -12,4 +12,6 @@ public interface BookingRepository  extends JpaRepository<Booking, UUID> {
     boolean existsBySessionIdAndAttendeeIdAndStatus(UUID sessionId, UUID attendeeId, BookingStatus status);
     long countBySessionIdAndStatus(UUID sessionId, BookingStatus status);
     List<Booking> findByAttendeeId(UUID attendeeId);
+
+    List<Booking> findBySessionIdAndStatus(UUID sessionId, BookingStatus bookingStatus);
 }

@@ -8,6 +8,7 @@ import com.bookingscheduler.booking_scheduler.exception.BusinessRuleException;
 import com.bookingscheduler.booking_scheduler.exception.ResourceNotFoundException;
 import com.bookingscheduler.booking_scheduler.model.User;
 import com.bookingscheduler.booking_scheduler.repository.UserRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,9 +18,11 @@ import java.util.UUID;
 @Service
 public class UserService {
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    public UserService(UserRepository userRepository) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional
@@ -33,6 +36,7 @@ public class UserService {
         User user = new User();
         user.setFullName(request.fullName());
         user.setEmail(normalizedEmail);
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRole(request.role() != null ? request.role() : UserRole.USER);
         user.setStatus(AccountStatus.ACTIVE);
 

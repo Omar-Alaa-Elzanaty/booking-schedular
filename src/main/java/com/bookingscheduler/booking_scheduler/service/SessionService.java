@@ -3,13 +3,17 @@ package com.bookingscheduler.booking_scheduler.service;
 import com.bookingscheduler.booking_scheduler.dto.CreateSessionRequest;
 import com.bookingscheduler.booking_scheduler.dto.SessionResponse;
 import com.bookingscheduler.booking_scheduler.enums.AccountStatus;
+import com.bookingscheduler.booking_scheduler.enums.BookingStatus;
 import com.bookingscheduler.booking_scheduler.enums.SessionStatus;
 import com.bookingscheduler.booking_scheduler.exception.BusinessRuleException;
 import com.bookingscheduler.booking_scheduler.exception.ResourceNotFoundException;
+import com.bookingscheduler.booking_scheduler.model.Booking;
 import com.bookingscheduler.booking_scheduler.model.Session;
 import com.bookingscheduler.booking_scheduler.model.User;
+import com.bookingscheduler.booking_scheduler.repository.BookingRepository;
 import com.bookingscheduler.booking_scheduler.repository.SessionRepository;
 import com.bookingscheduler.booking_scheduler.repository.UserRepository;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.ResourceAccessException;
@@ -22,12 +26,15 @@ import java.util.UUID;
 public class SessionService {
     private final SessionRepository sessionRepository;
     private final UserRepository userRepository;
+    private final BookingRepository bookingRepository;
 
-    public SessionService(SessionRepository sessionRepository, UserRepository userRepository) {
+    public SessionService(SessionRepository sessionRepository, UserRepository userRepository, BookingRepository bookingRepository) {
         this.sessionRepository = sessionRepository;
         this.userRepository = userRepository;
+        this.bookingRepository = bookingRepository;
     }
 
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
     @Transactional
     public SessionResponse createSession(CreateSessionRequest request) {
         User host = userRepository.findById(request.hostId())
@@ -93,6 +100,7 @@ public class SessionService {
                 .toList();
     }
 
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
     @Transactional
     public SessionResponse cancelSession(UUID sessionId){
         Session session = sessionRepository.findByIdForUpdate(sessionId)
@@ -106,7 +114,17 @@ public class SessionService {
             throw new BusinessRuleException("Session is already completed");
         }
 
+        Instant now = Instant.now();
         session.setStatus(SessionStatus.CANCELLED);
+
+        List<Booking> confirmedBookings= bookingRepository.findBySessionIdAndStatus(sessionId, BookingStatus.CONFIRMED);
+
+        for(Booking booking : confirmedBookings){
+            booking.cancel(now);
+        }
+
+        session.setConfirmedCount(0);
+
         return toSessionResponse(session);
     }
 
