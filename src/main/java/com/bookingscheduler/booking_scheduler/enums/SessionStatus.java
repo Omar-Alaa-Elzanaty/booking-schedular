@@ -1,7 +1,7 @@
 package com.bookingscheduler.booking_scheduler.enums;
 
 public enum SessionStatus {
-DRAFT,
+    DRAFT,
     PUBLISHED,
     CANCELLED,
     COMPLETED

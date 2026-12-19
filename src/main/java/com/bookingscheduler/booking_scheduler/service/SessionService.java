@@ -7,12 +7,14 @@ import com.bookingscheduler.booking_scheduler.enums.BookingStatus;
 import com.bookingscheduler.booking_scheduler.enums.SessionStatus;
 import com.bookingscheduler.booking_scheduler.exception.BusinessRuleException;
 import com.bookingscheduler.booking_scheduler.exception.ResourceNotFoundException;
+import com.bookingscheduler.booking_scheduler.mapper.SessionMapper;
 import com.bookingscheduler.booking_scheduler.model.Booking;
 import com.bookingscheduler.booking_scheduler.model.Session;
 import com.bookingscheduler.booking_scheduler.model.User;
 import com.bookingscheduler.booking_scheduler.repository.BookingRepository;
 import com.bookingscheduler.booking_scheduler.repository.SessionRepository;
 import com.bookingscheduler.booking_scheduler.repository.UserRepository;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,11 +29,17 @@ public class SessionService {
     private final SessionRepository sessionRepository;
     private final UserRepository userRepository;
     private final BookingRepository bookingRepository;
+    private final SessionMapper sessionMapper;
 
-    public SessionService(SessionRepository sessionRepository, UserRepository userRepository, BookingRepository bookingRepository) {
+    public SessionService(
+            SessionRepository sessionRepository,
+            UserRepository userRepository,
+            BookingRepository bookingRepository,
+            SessionMapper sessionMapper) {
         this.sessionRepository = sessionRepository;
         this.userRepository = userRepository;
         this.bookingRepository = bookingRepository;
+        this.sessionMapper = sessionMapper;
     }
 
     @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
@@ -60,7 +68,7 @@ public class SessionService {
 
         session = sessionRepository.save(session);
 
-        return toSessionResponse(session);
+        return sessionMapper.toResponse(session);
     }
 
     public SessionResponse publishSession(UUID sessionId) {
@@ -82,74 +90,73 @@ public class SessionService {
         session.setStatus(SessionStatus.PUBLISHED);
         session = sessionRepository.save(session);
 
-        return toSessionResponse(session);
+        return sessionMapper.toResponse(session);
     }
 
     @Transactional(readOnly = true)
     public SessionResponse getSessionById(UUID sessionId) {
         Session session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found"));
-        return toSessionResponse(session);
+        return sessionMapper.toResponse(session);
     }
 
-    public List<SessionResponse> listUpComingPublishedSessions(){
+    public List<SessionResponse> listUpComingPublishedSessions() {
         return sessionRepository
                 .findByStatusAndStartTimeAfterOrderByStartTimeAsc(SessionStatus.PUBLISHED, Instant.now())
                 .stream()
-                .map(this::toSessionResponse)
+                .map(sessionMapper::toResponse)
                 .toList();
     }
 
     @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
     @Transactional
-    public SessionResponse cancelSession(UUID sessionId){
+    public SessionResponse cancelSession(UUID sessionId) {
         Session session = sessionRepository.findByIdForUpdate(sessionId)
-                .orElseThrow(()->new ResourceNotFoundException("Session not found."));
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found."));
 
-        if(session.getStatus() == SessionStatus.CANCELLED){
-            return toSessionResponse(session);
+        if (session.getStatus() == SessionStatus.CANCELLED) {
+            return sessionMapper.toResponse(session);
         }
 
-        if(session.getStatus() == SessionStatus.COMPLETED){
+        if (session.getStatus() == SessionStatus.COMPLETED) {
             throw new BusinessRuleException("Session is already completed");
         }
 
         Instant now = Instant.now();
         session.setStatus(SessionStatus.CANCELLED);
 
-        List<Booking> confirmedBookings= bookingRepository.findBySessionIdAndStatus(sessionId, BookingStatus.CONFIRMED);
+        List<Booking> confirmedBookings = bookingRepository.findBySessionIdAndStatus(sessionId, BookingStatus.CONFIRMED);
 
-        for(Booking booking : confirmedBookings){
+        for (Booking booking : confirmedBookings) {
             booking.cancel(now);
         }
 
         session.setConfirmedCount(0);
 
-        return toSessionResponse(session);
+        return sessionMapper.toResponse(session);
     }
 
     @Transactional(readOnly = true)
     public List<SessionResponse> getSessions(SessionStatus status) {
-        List<Session> sessions= (status==null)
-                ?sessionRepository.findAll()
-                :sessionRepository.findByStatus(status);
+        List<Session> sessions = (status == null)
+                ? sessionRepository.findAll()
+                : sessionRepository.findByStatus(status);
 
-        return sessions.stream()
-                .map(this:: toSessionResponse)
-                .toList();
+        return sessionMapper.toResponseList(sessions);
     }
 
-    private SessionResponse toSessionResponse(Session session) {
-        return new SessionResponse(
-                session.getId(),
-                session.getHost().getId(),
-                session.getTitle(),
-                session.getDescription(),
-                session.getStartTime(),
-                session.getEndTime(),
-                session.getTotalCapacity(),
-                session.getConfirmedCount(),
-                session.getStatus()
+    @Scheduled(fixedDelayString = "300000")
+    @Transactional
+    public void completeEndedSessions() {
+        Instant now = Instant.now();
+        var endedSessions = sessionRepository.findByStatusAndEndTimeBefore(
+                SessionStatus.PUBLISHED,
+                now
         );
+
+        for (Session session : endedSessions) {
+            session.setStatus(SessionStatus.COMPLETED);
+        }
     }
+
 }

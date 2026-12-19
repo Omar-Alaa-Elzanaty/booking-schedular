@@ -60,4 +60,13 @@ public class ApiExceptionHandler {
         problem.setTitle("Data Integrity Violation");
         return problem;
     }
+
+    @ExceptionHandler(Exception.class)
+    public ProblemDetail handleGeneralException(Exception exception) {
+        log.error(exception.getMessage(), exception);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, exception.getMessage());
+        problem.setTitle("Internal Server Error");
+
+        return problem;
+    }
 }

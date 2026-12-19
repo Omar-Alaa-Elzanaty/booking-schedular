@@ -1,5 +1,6 @@
 package com.bookingscheduler.booking_scheduler.service;
 
+import com.bookingscheduler.booking_scheduler.config.SchedulerBookingProperties;
 import com.bookingscheduler.booking_scheduler.dto.BookingResponse;
 import com.bookingscheduler.booking_scheduler.dto.CreateBookingRequest;
 import com.bookingscheduler.booking_scheduler.enums.AccountStatus;
@@ -14,6 +15,7 @@ import com.bookingscheduler.booking_scheduler.model.User;
 import com.bookingscheduler.booking_scheduler.repository.BookingRepository;
 import com.bookingscheduler.booking_scheduler.repository.SessionRepository;
 import com.bookingscheduler.booking_scheduler.repository.UserRepository;
+import com.bookingscheduler.booking_scheduler.security.CurrentUserProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,16 +33,22 @@ public class BookingService {
     private final SessionRepository sessionRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher publisher;
+    private final CurrentUserProvider currentUserProvider;
+    private final SchedulerBookingProperties schedulerBookingProperties;
 
     public BookingService(
             BookingRepository bookingRepository,
             SessionRepository sessionRepository,
             UserRepository userRepository,
-            ApplicationEventPublisher publisher) {
+            ApplicationEventPublisher publisher,
+            CurrentUserProvider currentUserProvider,
+            SchedulerBookingProperties schedulerBookingProperties) {
         this.bookingRepository = bookingRepository;
         this.sessionRepository = sessionRepository;
         this.userRepository = userRepository;
         this.publisher = publisher;
+        this.currentUserProvider = currentUserProvider;
+        this.schedulerBookingProperties = schedulerBookingProperties;
     }
 
     @Transactional
@@ -103,6 +111,14 @@ public class BookingService {
         var booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ResourceAccessException("booking not found"));
 
+        User currentUser = currentUserProvider.getCurrentUser();
+        boolean isOwner = booking.getAttendee().getId().equals(currentUser.getId());
+        boolean isAdmin = currentUser.getRole().name().equals("ADMIN");
+
+        if (!isOwner && !isAdmin) {
+            throw new BusinessRuleException("You are not allowed to cancel another user's booking");
+        }
+
         if (booking.getStatus() == BookingStatus.CONFIRMED) {
             return toBookingResponse(booking);
         }
@@ -111,6 +127,11 @@ public class BookingService {
                 .orElseThrow(() -> new ResourceAccessException("session not found"));
 
         Instant now = Instant.now();
+        Instant cuttoffTime = session.getStartTime().minus(Duration.ofHours(schedulerBookingProperties.cancellationCutoffHours()));
+        if (!now.isBefore(cuttoffTime)) {
+            throw
+                    new BusinessRuleException("Can't cancel another user's booking");
+        }
         booking.cancel(now);
 
         int updatedCount = Math.max(0, session.getConfirmedCount() - 1);
